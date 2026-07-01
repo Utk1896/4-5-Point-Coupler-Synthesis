@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coupler Curve Synthesis</title>
+    <meta name="description" content="Point Position Reduction method for 4 precision point coupler curve synthesis">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap"
+        rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+                extend: {
+                    colors: {
+                        surface: '#1e1e2e', mantle: '#181825', crust: '#11111b',
+                        overlay: '#6c7086', subtext: '#a6adc8', text: '#cdd6f4',
+                        primary: '#89b4fa', green: '#a6e3a1', red: '#f38ba8',
+                        mauve: '#cba6f7', peach: '#fab387', teal: '#94e2d5',
+                        yellow: '#f9e2af', base: '#1e1e2e'
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="h-screen w-screen overflow-hidden bg-crust text-text text-sm antialiased selection:bg-primary/30">
+
+    <!-- FULL-SCREEN CANVAS -->
+    <canvas id="canvas" class="fixed inset-0 w-full h-full block"></canvas>
+
+    <!-- TOP-LEFT: Floating title badge -->
+    <div class="fixed top-3 left-3 z-30 flex items-center gap-2">
+        <div
+            class="bg-surface/90 backdrop-blur-xl border border-overlay/15 rounded-lg px-3 py-1.5 shadow-2xl flex items-center gap-2">
+            <span id="titleLabel" class="font-bold text-primary text-xs tracking-wide">4 Point Coupler</span>
+            <span class="text-overlay text-[10px] font-mono">ME 252</span>
+        </div>
+        <!-- Mode toggle -->
+        <div class="bg-surface/90 backdrop-blur-xl border border-overlay/15 rounded-lg shadow-2xl flex overflow-hidden">
+            <button id="mode4Btn" class="mode-pill active" data-mode="4">4-Point</button>
+            <button id="mode5Btn" class="mode-pill" data-mode="5">5-Point</button>
+        </div>
+        <button id="fitBtn"
+            class="w-7 h-7 flex items-center justify-center bg-surface/90 backdrop-blur-xl hover:bg-overlay/20 rounded-lg border border-overlay/15 transition-colors shadow-xl text-xs text-overlay"
+            title="Fit to View">⊞</button>
+        <button id="clearBtn"
+            class="w-7 h-7 flex items-center justify-center bg-surface/90 backdrop-blur-xl hover:bg-red/20 rounded-lg border border-overlay/15 transition-colors shadow-xl text-xs text-red/70"
+            title="Clear All">✕</button>
+    </div>
+
+    <!-- TOP-RIGHT: Coord display -->
+    <div
+        class="fixed top-3 right-3 z-30 flex gap-3 font-mono text-[11px] text-overlay bg-surface/80 backdrop-blur-xl px-3 py-1.5 rounded-lg border border-overlay/15 shadow-xl pointer-events-none">
+        <span id="coordDisplay">x: 0 y: 0</span>
+        <span id="zoomDisplay">100%</span>
+    </div>
+
+    <!-- FLOATING PANEL (left side) — Points, Design, View tabs -->
+    <div id="floatingPanel" class="fixed top-14 left-3 z-20 w-[280px] flex flex-col gap-0 transition-all duration-200"
+        style="max-height: calc(100vh - 70px)">
+
+        <!-- Tab pills (no Animate — it has its own bar) -->
+        <div class="flex gap-1 mb-1.5 px-0.5">
+            <button class="tab-pill active" data-tab="points">Points</button>
+            <button class="tab-pill" data-tab="design">⚙ Design</button>
+            <button class="tab-pill" data-tab="display">👁 View</button>
+        </div>
+
+        <!-- Tab content panels -->
+        <div class="bg-surface/85 backdrop-blur-xl border border-overlay/15 rounded-xl shadow-2xl overflow-hidden">
+
+            <!-- POINTS TAB -->
+            <div id="tab-points" class="tab-content p-3 space-y-2" data-active="true">
+                <div class="flex justify-between items-center">
+                    <span id="pointCount"
+                        class="font-mono text-[10px] bg-mantle/50 px-2 py-0.5 rounded border border-overlay/10 text-overlay">0
+                        / 4</span>
+                    <button id="clearAllPtsBtn"
+                        class="text-[10px] px-2 py-0.5 rounded border border-red/20 text-red/60 hover:bg-red/10 hover:text-red transition-all cursor-pointer">Clear
+                        pts</button>
+                </div>
+                <p id="pointHint" class="text-[11px] text-overlay/60 italic">Click canvas to place precision points</p>
+                <div id="pointsList" class="space-y-1.5"></div>
+
+                <!-- Branch selection (inline in points tab) -->
+                <div id="branchPanel" class="mt-2 pt-2 border-t border-overlay/10" style="display:none">
+                    <div class="flex justify-between items-center mb-1.5">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-overlay">Branches</span>
+                        <span id="branchCount"
+                            class="font-mono text-[10px] bg-mantle/50 px-2 py-0.5 rounded border border-overlay/10 text-overlay">0</span>
+                    </div>
+                    <div id="branchList" class="space-y-1 max-h-32 overflow-y-auto"></div>
+                </div>
+            </div>
+
+            <!-- DESIGN TAB -->
+            <div id="tab-design" class="tab-content p-3 space-y-3" style="display:none">
+                <!-- 4-POINT DESIGN PANEL -->
+                <div id="designPanel" style="display:none">
+                    <div class="space-y-3">
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">Reduction
+                                    Pair</span></div>
+                            <select id="reductionPair"
+                                class="w-full bg-crust/80 border border-overlay/15 text-text text-[11px] font-mono rounded-md px-2 py-1.5 outline-none focus:border-primary cursor-pointer">
+                                <option value="0,2">C₁ & C₃ (default)</option>
+                                <option value="1,3">C₂ & C₄</option>
+                                <option value="0,1">C₁ & C₂</option>
+                                <option value="0,3">C₁ & C₄</option>
+                                <option value="1,2">C₂ & C₃</option>
+                                <option value="2,3">C₃ & C₄</option>
+                            </select>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">H<sub>R</sub>
+                                    position</span><span id="tHRVal" class="font-mono text-primary text-[10px]">0</span>
+                            </div>
+                            <input type="range" id="tHRSlider" min="-300" max="300" value="0">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">R
+                                    (construction)</span><span id="rVal"
+                                    class="font-mono text-primary text-[10px]">100</span></div>
+                            <input type="range" id="RSlider" min="10" max="500" value="100">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">r (coupler
+                                    arm)</span><span id="rrVal" class="font-mono text-primary text-[10px]">80</span>
+                            </div>
+                            <input type="range" id="rSmallSlider" min="10" max="500" value="80">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">H<sub>C</sub>
+                                    position</span><span id="tHCVal" class="font-mono text-primary text-[10px]">0</span>
+                            </div>
+                            <input type="range" id="tHCSlider" min="-300" max="300" value="0">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5-POINT DESIGN PANEL -->
+                <div id="designPanel5" style="display:none">
+                    <div class="space-y-3">
+                        <div class="text-[10px] text-teal/60 font-mono bg-teal/5 border border-teal/15 rounded-md px-2 py-1.5">
+                            Hᴿ auto-computed from bisector intersection
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">Crank Length</span><span id="crankLenVal" class="font-mono text-primary text-[10px]">100</span></div>
+                            <input type="range" id="crankLenSlider" min="10" max="500" value="100">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">H<sub>C</sub> position (Golden Bisector)</span><span id="tHC5Val" class="font-mono text-primary text-[10px]">100</span></div>
+                            <input type="range" id="tHC5Slider" min="-500" max="500" value="100">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-[11px] mb-1"><span class="text-subtext">Crank Angle θ<sub>A</sub></span><span id="thetaAVal" class="font-mono text-primary text-[10px]">45°</span></div>
+                            <input type="range" id="thetaASlider" min="0" max="360" value="45" step="1">
+                        </div>
+                    </div>
+                </div>
+
+                <div id="designEmpty" class="text-[11px] text-overlay/50 italic py-4 text-center">Place points to
+                    unlock</div>
+
+                <!-- Status (inline in design tab) -->
+                <div id="statusPanel" style="display:none" class="pt-2 border-t border-overlay/10 space-y-2">
+                    <div id="statusMsg" class="synth-msg"></div>
+                    <div id="linkageInfo" class="linkage-info" style="display:none"></div>
+                </div>
+            </div>
+
+            <!-- DISPLAY TAB -->
+            <div id="tab-display" class="tab-content p-3" style="display:none">
+                <div class="space-y-1.5">
+                    <label class="check-label"><input type="checkbox" id="showGrid" checked class="accent-primary">
+                        Grid</label>
+                    <label class="check-label"><input type="checkbox" id="showConstruction" checked
+                            class="accent-primary"> Construction</label>
+                    <label class="check-label"><input type="checkbox" id="boldConstruction" class="accent-primary"> Bold
+                        Construction</label>
+                    <label class="check-label"><input type="checkbox" id="showCurve" checked class="accent-primary">
+                        Coupler Curve</label>
+                    <label class="check-label"><input type="checkbox" id="showLabels" checked class="accent-primary">
+                        Labels</label>
+                    <label class="check-label"><input type="checkbox" id="snapToGrid" class="accent-primary"> Snap to
+                        Grid</label>
+                    <label class="check-label"><input type="checkbox" id="showCrankPath" checked class="accent-primary">
+                        Crank Path</label>
+                </div>
+                <div class="mt-3 pt-2 border-t border-overlay/10">
+                    <p class="text-[10px] text-overlay/30 font-mono">Space=Play · F=Fit · Del=Clear</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ FLOATING ANIMATION BAR (bottom-left, always separate) ═══ -->
+    <div id="animBar"
+        class="fixed bottom-3 left-3 z-20 w-[340px] bg-surface/85 backdrop-blur-xl border border-overlay/15 rounded-xl shadow-2xl transition-all duration-300"
+        style="display:none">
+        <div id="animPanel" class="p-3">
+            <div class="flex items-center gap-2 mb-2">
+                <button id="playBtn"
+                    class="bg-primary/90 text-crust font-semibold py-1 px-5 rounded-md text-xs hover:bg-primary transition-all">▶
+                    Play</button>
+                <button id="resetAnimBtn"
+                    class="bg-mantle/60 border border-overlay/15 py-1 px-3 rounded-md text-xs hover:bg-overlay/20 transition-colors text-text">↺
+                    Reset</button>
+                <span id="angleDisplay" class="ml-auto font-mono text-primary text-[11px] tabular-nums">0°</span>
+            </div>
+            <div class="space-y-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] text-overlay w-7 shrink-0">Speed</span>
+                    <input type="range" id="speedSlider" min="1" max="100" value="30" class="flex-1">
+                    <span id="speedValue"
+                        class="font-mono text-[10px] text-primary w-5 text-right tabular-nums">30</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] text-overlay w-7 shrink-0">θ</span>
+                    <input type="range" id="angleSlider" min="0" max="360" value="0" step="0.5" class="flex-1">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ONBOARDING OVERLAY -->
+    <div id="onboarding"
+        class="fixed inset-0 flex items-center justify-center pointer-events-none transition-opacity duration-500 z-10">
+        <div
+            class="bg-surface/80 backdrop-blur-2xl border border-overlay/15 p-10 rounded-2xl shadow-2xl text-center max-w-xs">
+            <div class="text-5xl mb-5">📐</div>
+            <h2 class="text-sm font-bold mb-2 text-text">Initialize Synthesis</h2>
+            <p id="onboardingText" class="text-overlay text-[12px] leading-relaxed">Click anywhere on the grid to place precision points.</p>
+        </div>
+    </div>
+
+    <script>
+        // Tab switching logic
+        document.querySelectorAll('.tab-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-pill').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                document.querySelectorAll('.tab-content').forEach(tc => tc.style.display = 'none');
+                document.getElementById('tab-' + btn.dataset.tab).style.display = '';
+            });
+        });
+    </script>
+    <script src="app.js"></script>
+</body>
+
+</html>
